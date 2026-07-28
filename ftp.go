@@ -111,18 +111,27 @@ func GetFTPIndex(ftp_path string) error {
 				ftp.DialWithDialFunc(getProxyDialer),
 				ftp.DialWithTimeout(ftp_Timeouts),
 				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true),
 				ftp.DialWithDebugOutput(os.Stdout))
 		} else {
 			ftpClient, err = ftp.Dial(ftpAddress,
 				ftp.DialWithDialFunc(getProxyDialer),
 				ftp.DialWithTimeout(ftp_Timeouts),
-				ftp.DialWithDisabledEPSV(true))
+				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true))
 		}
 	} else {
 		if DEBUG {
-			ftpClient, err = ftp.Dial(ftpAddress, ftp.DialWithTimeout(ftp_Timeouts), ftp.DialWithDebugOutput(os.Stdout))
+			ftpClient, err = ftp.Dial(ftpAddress,
+				ftp.DialWithTimeout(ftp_Timeouts),
+				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true),
+				ftp.DialWithDebugOutput(os.Stdout))
 		} else {
-			ftpClient, err = ftp.Dial(ftpAddress, ftp.DialWithTimeout(ftp_Timeouts))
+			ftpClient, err = ftp.Dial(ftpAddress,
+				ftp.DialWithTimeout(ftp_Timeouts),
+				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true))
 		}
 	}
 
@@ -175,32 +184,53 @@ func GetFTPIndex(ftp_path string) error {
 	return nil
 }
 
-func listFilesRecursive(ftpClient *ftp.ServerConn, path string, fileList *[]string) error {
-	err := ftpClient.ChangeDir(path)
+func listFilesRecursive(ftpClient *ftp.ServerConn, currentPath string, fileList *[]string) error {
+	err := ftpClient.ChangeDir(currentPath)
 	if err != nil {
 		fmt.Println("FTP Error: ChangeDir failed:", err)
 		AddLoaderLog(fmt.Sprintln("FTP Error: ChangeDir failed:", err))
-	} else {
-		entries, err := ftpClient.List("")
-		if err != nil {
-			fmt.Println("FTP Error: List failed:", err)
-			AddLoaderLog(fmt.Sprintln("FTP Error: List failed:", err))
+		return err
+	}
+
+	entries, err := ftpClient.List("")
+	if err != nil {
+		fmt.Println("FTP Error: List failed:", err)
+		AddLoaderLog(fmt.Sprintln("FTP Error: List failed:", err))
+		return err
+	}
+
+	for _, entry := range entries {
+		if entry.Name == "." || entry.Name == ".." {
+			continue
+		}
+
+		var fullPath string
+		if currentPath == "" || currentPath == "/" {
+			fullPath = "/" + entry.Name
+		} else if len(currentPath) > 0 && currentPath[len(currentPath)-1] == '/' {
+			fullPath = currentPath + entry.Name
 		} else {
-			for _, entry := range entries {
-				if entry.Type == ftp.EntryTypeFile {
-					Download_Size += entry.Size
-					fileString := path + entry.Name + ";;;" + strconv.FormatUint(entry.Size, 10)
-					*fileList = append(*fileList, fileString)
-				} else if entry.Type == ftp.EntryTypeFolder {
-					newPath := RemoveDuplicateSlashes(path + entry.Name + "/")
-					err := listFilesRecursive(ftpClient, newPath, fileList)
-					if err != nil {
-						return err
-					}
-				}
+			fullPath = currentPath + "/" + entry.Name
+		}
+
+		if entry.Type == ftp.EntryTypeFile {
+			Download_Size += entry.Size
+			fileString := fullPath + ";;;" + strconv.FormatUint(entry.Size, 10)
+			*fileList = append(*fileList, fileString)
+		} else if entry.Type == ftp.EntryTypeFolder {
+			newPath := fullPath + "/"
+			err := listFilesRecursive(ftpClient, newPath, fileList)
+			if err != nil {
+				return err
+			}
+
+			err = ftpClient.ChangeDir(currentPath)
+			if err != nil {
+				return fmt.Errorf("FTP Error: Could not return to %s: %v", currentPath, err)
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -343,19 +373,30 @@ func downloadFileWithContext(filename string, downloadDirectory string, p *mpb.P
 				ftp.DialWithDialFunc(getProxyDialer),
 				ftp.DialWithTimeout(ftp_Timeouts),
 				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true),
 				ftp.DialWithDebugOutput(os.Stdout))
 		} else {
 			ftpClient, err = ftp.Dial(ftpAddress,
 				ftp.DialWithContext(ctx),
 				ftp.DialWithDialFunc(getProxyDialer),
 				ftp.DialWithTimeout(ftp_Timeouts),
-				ftp.DialWithDisabledEPSV(true))
+				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true))
 		}
 	} else {
 		if DEBUG {
-			ftpClient, err = ftp.Dial(ftpAddress, ftp.DialWithContext(ctx), ftp.DialWithTimeout(ftp_Timeouts), ftp.DialWithDebugOutput(os.Stdout))
+			ftpClient, err = ftp.Dial(ftpAddress,
+				ftp.DialWithContext(ctx),
+				ftp.DialWithTimeout(ftp_Timeouts),
+				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true),
+				ftp.DialWithDebugOutput(os.Stdout))
 		} else {
-			ftpClient, err = ftp.Dial(ftpAddress, ftp.DialWithContext(ctx), ftp.DialWithTimeout(ftp_Timeouts))
+			ftpClient, err = ftp.Dial(ftpAddress,
+				ftp.DialWithContext(ctx),
+				ftp.DialWithTimeout(ftp_Timeouts),
+				ftp.DialWithDisabledEPSV(true),
+				ftp.DialWithDisabledUTF8(true))
 		}
 	}
 
@@ -432,7 +473,6 @@ func downloadFileWithContext(filename string, downloadDirectory string, p *mpb.P
 			bar:        bar,
 		}
 
-		// set progress for files on resume
 		progressWriter.bar.SetCurrent(int64(downloadedSize))
 
 		buffer := make([]byte, 32*1024)
